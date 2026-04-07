@@ -27,7 +27,7 @@ function Zip-Release {
     Move-Item $tempdest $destFile
 }
 
-$package = "github.com/sinbad/lfs-folderstore"
+$package = "github.com/insimo/lfs-folderstore"
 $archivename = "lfs-folderstore"
 
 # Check dirty repo

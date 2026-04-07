@@ -25,7 +25,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/sinbad/lfs-folderstore/service"
+	"github.com/insimo/lfs-folderstore/service"
 	"github.com/spf13/cobra"
 )
 
@@ -80,7 +80,7 @@ Note:
 
   The arguments should be provided via gitconfig at lfs.customtransfer.<name>.args
 `
-	fmt.Fprintf(os.Stderr, usage)
+	fmt.Fprint(os.Stderr, usage)
 	return nil
 }
 

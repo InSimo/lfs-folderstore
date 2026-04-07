@@ -1,6 +1,6 @@
 package main
 
-import "github.com/sinbad/lfs-folderstore/cmd"
+import "github.com/insimo/lfs-folderstore/cmd"
 
 func main() {
 

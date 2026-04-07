@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/insimo/lfs-folderstore/api"
 	"github.com/insimo/lfs-folderstore/util"
@@ -26,6 +27,10 @@ func Serve(baseDir string, stdin io.Reader, stdout, stderr io.Writer) {
 		return
 	}
 
+	var pipelined bool
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+
 	for scanner.Scan() {
 		line := scanner.Text()
 		var req api.Request
@@ -42,20 +47,12 @@ func Serve(baseDir string, stdin io.Reader, stdout, stderr io.Writer) {
 			if req.Config != nil {
 				if p, ok := req.Config["path"].(string); ok && p != "" {
 					if baseDir != "" && !filepath.IsAbs(p) {
-						// Relative server path joined with the local base dir.
-						// Useful when a NAS is mounted at different paths on
-						// different clients: the server gives the relative
-						// path within the NAS, each client's mount point
-						// comes from the command-line arg.
 						baseDir = filepath.Join(baseDir, p)
 						util.WriteToStderr(fmt.Sprintf("Using combined path: %s\n", baseDir), errWriter)
 					} else if baseDir == "" {
-						// No local base dir — use server path as-is.
 						baseDir = p
 						util.WriteToStderr(fmt.Sprintf("Using server-provided path: %s\n", baseDir), errWriter)
 					}
-					// If baseDir is already set and server path is absolute,
-					// keep the local baseDir (command-line takes priority).
 				}
 			}
 			if len(baseDir) == 0 {
@@ -63,16 +60,45 @@ func Serve(baseDir string, stdin io.Reader, stdout, stderr io.Writer) {
 			} else {
 				util.WriteToStderr(fmt.Sprintf("Initialised lfs-folderstore custom adapter for %s\n", req.Operation), errWriter)
 			}
+			if req.SupportsPipelined {
+				pipelined = true
+				resp.Pipelined = true
+				util.WriteToStderr("Pipelined mode enabled\n", errWriter)
+			}
 			api.SendResponse(resp, writer, errWriter)
 		case "download":
 			util.WriteToStderr(fmt.Sprintf("Received download request for %s\n", req.Oid), errWriter)
-			retrieve(baseDir, gitDir, req.Oid, req.Size, req.Action, writer, errWriter)
+			if pipelined {
+				wg.Add(1)
+				go func(oid string, size int64, action *api.Action) {
+					defer wg.Done()
+					// Lock around the entire operation so that progress +
+					// complete messages for one OID are not interleaved with
+					// messages from another OID mid-sequence.
+					mu.Lock()
+					defer mu.Unlock()
+					retrieve(baseDir, gitDir, oid, size, action, writer, errWriter)
+				}(req.Oid, req.Size, req.Action)
+			} else {
+				retrieve(baseDir, gitDir, req.Oid, req.Size, req.Action, writer, errWriter)
+			}
 		case "upload":
 			util.WriteToStderr(fmt.Sprintf("Received upload request for %s\n", req.Oid), errWriter)
-			store(baseDir, req.Oid, req.Size, req.Action, req.Path, writer, errWriter)
+			if pipelined {
+				wg.Add(1)
+				go func(oid string, size int64, action *api.Action, path string) {
+					defer wg.Done()
+					mu.Lock()
+					defer mu.Unlock()
+					store(baseDir, oid, size, action, path, writer, errWriter)
+				}(req.Oid, req.Size, req.Action, req.Path)
+			} else {
+				store(baseDir, req.Oid, req.Size, req.Action, req.Path, writer, errWriter)
+			}
 		case "terminate":
 			util.WriteToStderr("Terminating test custom adapter gracefully.\n", errWriter)
-			break
+			wg.Wait()
+			return
 		}
 	}
 

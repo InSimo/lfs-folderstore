@@ -34,6 +34,7 @@ type Request struct {
 	Operation           string                 `json:"operation"`
 	Concurrent          bool                   `json:"concurrent"`
 	ConcurrentTransfers int                    `json:"concurrenttransfers"`
+	SupportsPipelined   bool                   `json:"supportspipelined"`
 	Oid                 string                 `json:"oid"`
 	Size                int64                  `json:"size"`
 	Path                string                 `json:"path"`
@@ -43,7 +44,8 @@ type Request struct {
 
 // InitResponse with response for init
 type InitResponse struct {
-	Error *TransferError `json:"error,omitempty"`
+	Error     *TransferError `json:"error,omitempty"`
+	Pipelined bool           `json:"pipelined,omitempty"`
 }
 
 // TransferResponse generic transfer response

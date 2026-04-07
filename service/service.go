@@ -38,11 +38,24 @@ func Serve(baseDir string, stdin io.Reader, stdout, stderr io.Writer) {
 		switch req.Event {
 		case "init":
 			resp := &api.InitResponse{}
-			// Server-provided config can override the base directory.
+			// Server-provided config can supplement the base directory.
 			if req.Config != nil {
 				if p, ok := req.Config["path"].(string); ok && p != "" {
-					baseDir = p
-					util.WriteToStderr(fmt.Sprintf("Using server-provided path: %s\n", baseDir), errWriter)
+					if baseDir != "" && !filepath.IsAbs(p) {
+						// Relative server path joined with the local base dir.
+						// Useful when a NAS is mounted at different paths on
+						// different clients: the server gives the relative
+						// path within the NAS, each client's mount point
+						// comes from the command-line arg.
+						baseDir = filepath.Join(baseDir, p)
+						util.WriteToStderr(fmt.Sprintf("Using combined path: %s\n", baseDir), errWriter)
+					} else if baseDir == "" {
+						// No local base dir — use server path as-is.
+						baseDir = p
+						util.WriteToStderr(fmt.Sprintf("Using server-provided path: %s\n", baseDir), errWriter)
+					}
+					// If baseDir is already set and server path is absolute,
+					// keep the local baseDir (command-line takes priority).
 				}
 			}
 			if len(baseDir) == 0 {

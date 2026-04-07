@@ -30,14 +30,15 @@ type TransferError struct {
 
 // Request struct which can accept anything
 type Request struct {
-	Event               string  `json:"event"`
-	Operation           string  `json:"operation"`
-	Concurrent          bool    `json:"concurrent"`
-	ConcurrentTransfers int     `json:"concurrenttransfers"`
-	Oid                 string  `json:"oid"`
-	Size                int64   `json:"size"`
-	Path                string  `json:"path"`
-	Action              *Action `json:"action"`
+	Event               string                 `json:"event"`
+	Operation           string                 `json:"operation"`
+	Concurrent          bool                   `json:"concurrent"`
+	ConcurrentTransfers int                    `json:"concurrenttransfers"`
+	Oid                 string                 `json:"oid"`
+	Size                int64                  `json:"size"`
+	Path                string                 `json:"path"`
+	Action              *Action                `json:"action"`
+	Config              map[string]interface{} `json:"config,omitempty"`
 }
 
 // InitResponse with response for init

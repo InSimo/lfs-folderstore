@@ -38,6 +38,13 @@ func Serve(baseDir string, stdin io.Reader, stdout, stderr io.Writer) {
 		switch req.Event {
 		case "init":
 			resp := &api.InitResponse{}
+			// Server-provided config can override the base directory.
+			if req.Config != nil {
+				if p, ok := req.Config["path"].(string); ok && p != "" {
+					baseDir = p
+					util.WriteToStderr(fmt.Sprintf("Using server-provided path: %s\n", baseDir), errWriter)
+				}
+			}
 			if len(baseDir) == 0 {
 				resp.Error = &api.TransferError{Code: 9, Message: "Base directory not specified, check config"}
 			} else {

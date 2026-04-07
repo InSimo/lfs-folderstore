@@ -4,10 +4,33 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/insimo/lfs-folderstore/util"
 )
+
+// SyncWriter wraps a bufio.Writer with a mutex so that concurrent
+// goroutines can write complete JSON messages without interleaving.
+type SyncWriter struct {
+	mu sync.Mutex
+	W  *bufio.Writer
+}
+
+// NewSyncWriter creates a SyncWriter from a bufio.Writer.
+func NewSyncWriter(w *bufio.Writer) *SyncWriter {
+	return &SyncWriter{W: w}
+}
+
+// WriteAndFlush atomically writes data and flushes the buffer.
+func (sw *SyncWriter) WriteAndFlush(data []byte) error {
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	if _, err := sw.W.Write(data); err != nil {
+		return err
+	}
+	return sw.W.Flush()
+}
 
 // Header struct
 type Header struct {
@@ -64,25 +87,24 @@ type ProgressResponse struct {
 	BytesSinceLast int    `json:"bytesSinceLast"`
 }
 
-// SendResponse sends an actual response to lfs
-func SendResponse(r interface{}, writer, errWriter *bufio.Writer) error {
+// SendResponse sends an actual response to lfs.
+// The SyncWriter ensures atomic write+flush when called from concurrent goroutines.
+func SendResponse(r interface{}, writer *SyncWriter, errWriter *bufio.Writer) error {
 	b, err := json.Marshal(r)
 	if err != nil {
 		return err
 	}
 	// Line oriented JSON
 	b = append(b, '\n')
-	_, err = writer.Write(b)
-	if err != nil {
+	if err := writer.WriteAndFlush(b); err != nil {
 		return err
 	}
-	writer.Flush()
 	util.WriteToStderr(fmt.Sprintf("Sent message %v", string(b)), errWriter)
 	return nil
 }
 
 // SendTransferError sends an error back to lfs
-func SendTransferError(oid string, code int, message string, writer, errWriter *bufio.Writer) {
+func SendTransferError(oid string, code int, message string, writer *SyncWriter, errWriter *bufio.Writer) {
 	resp := &TransferResponse{"complete", oid, "", &TransferError{code, message}}
 	err := SendResponse(resp, writer, errWriter)
 	if err != nil {
@@ -91,7 +113,7 @@ func SendTransferError(oid string, code int, message string, writer, errWriter *
 }
 
 // SendProgress reports progress on operations
-func SendProgress(oid string, bytesSoFar int64, bytesSinceLast int, writer, errWriter *bufio.Writer) {
+func SendProgress(oid string, bytesSoFar int64, bytesSinceLast int, writer *SyncWriter, errWriter *bufio.Writer) {
 	resp := &ProgressResponse{"progress", oid, bytesSoFar, bytesSinceLast}
 	err := SendResponse(resp, writer, errWriter)
 	if err != nil {

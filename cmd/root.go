@@ -94,16 +94,15 @@ func rootCommand(cmd *cobra.Command, args []string) {
 	if len(args) > 0 {
 		baseDir = strings.TrimSpace(args[0])
 	}
-	if len(baseDir) == 0 {
-		os.Stderr.WriteString("Required: base directory")
-		cmd.Usage()
-		os.Exit(1)
+	if len(baseDir) != 0 {
+		stat, err := os.Stat(baseDir)
+		if err != nil || !stat.IsDir() {
+			os.Stderr.WriteString(fmt.Sprintf("%q does not exist or is not a directory", baseDir))
+			cmd.Usage()
+			os.Exit(3)
+		}
 	}
-	stat, err := os.Stat(baseDir)
-	if err != nil || !stat.IsDir() {
-		os.Stderr.WriteString(fmt.Sprintf("%q does not exist or is not a directory", baseDir))
-		cmd.Usage()
-		os.Exit(3)
-	}
+	// baseDir may be empty here — the init event's config field can
+	// provide the path at runtime (server-provided configuration).
 	service.Serve(baseDir, os.Stdin, os.Stdout, os.Stderr)
 }

@@ -18,7 +18,7 @@ import (
 func Serve(baseDir string, stdin io.Reader, stdout, stderr io.Writer) {
 
 	scanner := bufio.NewScanner(stdin)
-	writer := bufio.NewWriter(stdout)
+	writer := api.NewSyncWriter(bufio.NewWriter(stdout))
 	errWriter := bufio.NewWriter(stderr)
 
 	gitDir, err := gitDir()
@@ -29,7 +29,6 @@ func Serve(baseDir string, stdin io.Reader, stdout, stderr io.Writer) {
 
 	var pipelined bool
 	var wg sync.WaitGroup
-	var mu sync.Mutex
 
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -72,11 +71,6 @@ func Serve(baseDir string, stdin io.Reader, stdout, stderr io.Writer) {
 				wg.Add(1)
 				go func(oid string, size int64, action *api.Action) {
 					defer wg.Done()
-					// Lock around the entire operation so that progress +
-					// complete messages for one OID are not interleaved with
-					// messages from another OID mid-sequence.
-					mu.Lock()
-					defer mu.Unlock()
 					retrieve(baseDir, gitDir, oid, size, action, writer, errWriter)
 				}(req.Oid, req.Size, req.Action)
 			} else {
@@ -88,8 +82,6 @@ func Serve(baseDir string, stdin io.Reader, stdout, stderr io.Writer) {
 				wg.Add(1)
 				go func(oid string, size int64, action *api.Action, path string) {
 					defer wg.Done()
-					mu.Lock()
-					defer mu.Unlock()
 					store(baseDir, oid, size, action, path, writer, errWriter)
 				}(req.Oid, req.Size, req.Action, req.Path)
 			} else {
@@ -119,7 +111,7 @@ func downloadTempPath(gitDir string, oid string) string {
 	return filepath.Join(tmpfld, fmt.Sprintf("%v.tmp", oid))
 }
 
-func retrieve(baseDir, gitDir, oid string, size int64, a *api.Action, writer, errWriter *bufio.Writer) {
+func retrieve(baseDir, gitDir, oid string, size int64, a *api.Action, writer *api.SyncWriter, errWriter *bufio.Writer) {
 
 	// We just use a shared DB of objects stored by OID across all repos
 	// If user wants to separate, can just use a different folder
@@ -206,7 +198,7 @@ func copyFileContents(size int64, src, dst *os.File, cb copyCallback) error {
 	return nil
 }
 
-func store(baseDir string, oid string, size int64, a *api.Action, fromPath string, writer, errWriter *bufio.Writer) {
+func store(baseDir string, oid string, size int64, a *api.Action, fromPath string, writer *api.SyncWriter, errWriter *bufio.Writer) {
 	statFrom, err := os.Stat(fromPath)
 	if err != nil {
 		api.SendTransferError(oid, 13, fmt.Sprintf("Cannot stat %q: %v", fromPath, err), writer, errWriter)
